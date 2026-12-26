@@ -38,7 +38,7 @@ class SiteTests(unittest.TestCase):
         self.assertIn(f"\n{command}\n", (ROOT / "docs/setup-by-hand.md").read_text())
         # The next line of the prompt says to use ~/t3os if it exists.
         for curl, works in (("tar czf ~/t3os.tar.gz -C ~/new t3os", True), ("return 22", False),
-                            ("echo cut >~/t3os.tar.gz; return 18", False)):
+                            ("echo cut >~/t3os.tar.gz; return 18", False), ("echo cut >~/t3os.tar.gz", False)):
             with self.subTest(curl=curl), tempfile.TemporaryDirectory() as tmp:
                 Path(tmp, "new/t3os/setup").mkdir(parents=True)
                 result = subprocess.run(["bash", "-c", f"curl() {{ {curl}; }}\n{command}"], capture_output=True,
