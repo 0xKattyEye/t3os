@@ -18,6 +18,17 @@ doctor = importlib.util.module_from_spec(_spec)
 _loader.exec_module(doctor)
 
 
+class BootTests(unittest.TestCase):
+    def test_sleep_needs_a_state_for_each_target(self):
+        box = object.__new__(doctor.Box)
+        box.linux = True
+        # is-enabled exits nonzero even when every target is masked.
+        for states, status in (("", doctor.WARN), ("masked\n" * 3, doctor.WARN),
+                               ("masked\n" * 4, doctor.OK), ("masked\n" * 3 + "static\n", doctor.WARN)):
+            with self.subTest(states=states), mock.patch.object(doctor, "run", return_value=(1, states, "")):
+                self.assertEqual(doctor.boot_sleep(box)[0], status)
+
+
 class VncTests(unittest.TestCase):
     def test_the_managed_screen_needs_a_password_even_when_listening(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(doctor, "run") as run, \
