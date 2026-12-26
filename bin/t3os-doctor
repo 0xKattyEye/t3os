@@ -150,6 +150,14 @@ def pmset_values(text: str) -> Dict[str, int]:
 
 def toml_top(text: str, key: str) -> Optional[str]:
     """A top-level string key from a TOML file, without a TOML parser (Python 3.9)."""
+    # A multiline string can contain example settings and table headers.
+    # Consume comments and ordinary strings too, since they can contain triple quotes.
+    tokens = (r"#[^\n]*"
+              r"|'''.*?'{3,5}"
+              r'|"""(?:\\.|[^\\])*?"{3,5}'
+              r"|'[^'\n]*'"
+              r'|"(?:\\.|[^"\\\n])*"')
+    text = re.sub(tokens, lambda m: '""' if "\n" in m[0] else m[0], text, flags=re.S)
     top = re.split(r"^\s*\[", text, maxsplit=1, flags=re.M)[0]
     match = re.search(rf"""^\s*{re.escape(key)}\s*=\s*(["'])(.*?)\1""", top, re.M)
     return match.group(2) if match else None

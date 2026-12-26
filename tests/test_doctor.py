@@ -241,6 +241,16 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(doctor.toml_top(text, "approval_policy"), "never")
         self.assertIsNone(doctor.toml_top("approval_policy = 'never\"", "approval_policy"))
 
+    def test_toml_top_ignores_examples_in_multiline_strings(self):
+        for quotes in ("'''", '"""'):
+            with self.subTest(quotes=quotes):
+                text = (f"# Example using {quotes}\n"
+                        f"developer_instructions = {quotes}\n"
+                        "approval_policy = 'never'\n[example]\n"
+                        f"{quotes}\nsandbox_mode = 'workspace-write'\n")
+                self.assertIsNone(doctor.toml_top(text, "approval_policy"))
+                self.assertEqual(doctor.toml_top(text, "sandbox_mode"), "workspace-write")
+
     def test_snapper_subvolumes(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "root").write_text('SUBVOLUME="/"\nFSTYPE="btrfs"\n')
