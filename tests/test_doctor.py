@@ -114,6 +114,20 @@ class DesktopMcpTests(unittest.TestCase):
                     self.assertEqual(probe.call_count, started)
 
 
+class DiskTests(unittest.TestCase):
+    def test_a_separate_lowercase_code_mount_can_fill_up(self):
+        box = object.__new__(doctor.Box)
+        box.linux, box.home = True, Path("/home/octocat")
+        box.t3, code = box.home / ".t3", box.home / "code"
+        with mock.patch.object(Path, "is_file", return_value=False), \
+                mock.patch.object(Path, "is_dir", lambda p: p in (box.home, code)), \
+                mock.patch.object(Path, "stat", lambda p: mock.Mock(st_dev=2 if p == code else 1)), \
+                mock.patch.object(doctor.shutil, "disk_usage", lambda p: mock.Mock(total=100, free=1 if p == code else 50)):
+            status, detail = doctor.limits_disk(box)
+            self.assertEqual(status, doctor.FAIL)
+            self.assertIn("~/code 99% used", detail)
+
+
 class ParserTests(unittest.TestCase):
     def test_parse_etime(self):
         self.assertEqual(doctor.parse_etime("05:09"), 309)
