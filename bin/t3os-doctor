@@ -718,6 +718,8 @@ def screen_control(box: Box) -> Result:
         try:
             apps = json.loads(read(approvals)).get("approvedBundleIdentifiers", [])
         except ValueError:
+            apps = []
+        if not apps:
             return WARN, "no Computer Use approvals, and they can only be granted at the screen"
         return OK, f"Computer Use approved for {len(apps)} apps"
     missing = [n for n, names in (("xdotool", ("xdotool", "ydotool")),

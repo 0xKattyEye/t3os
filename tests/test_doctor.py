@@ -49,6 +49,17 @@ class VncTests(unittest.TestCase):
             self.assertEqual(doctor.screen_vnc(box), (doctor.OK, "Screen Sharing on"))
 
 
+class ScreenControlTests(unittest.TestCase):
+    def test_no_approved_apps_on_mac(self):
+        box = object.__new__(doctor.Box)
+        box.linux = False
+        for settings, status in (("", doctor.WARN), ("{}", doctor.WARN),
+                                 ('{"approvedBundleIdentifiers":[]}', doctor.WARN),
+                                 ('{"approvedBundleIdentifiers":["com.example.app"]}', doctor.OK)):
+            with self.subTest(settings=settings), mock.patch.object(doctor, "read", return_value=settings):
+                self.assertEqual(doctor.screen_control(box)[0], status)
+
+
 class OrphanTests(unittest.TestCase):
     def test_a_service_of_its_own_is_not_an_orphan(self):
         units = {"11": "app.slice/run-u5.service", "12": "app.slice/t3code.service", "13": "session-4.scope"}
