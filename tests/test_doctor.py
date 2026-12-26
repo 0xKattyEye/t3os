@@ -246,6 +246,7 @@ class ParserTests(unittest.TestCase):
             with self.subTest(quotes=quotes):
                 text = (f"# Example using {quotes}\n"
                         f"developer_instructions = {quotes}\n"
+                        'An escaped quote: \\"""\n'
                         "approval_policy = 'never'\n[example]\n"
                         f"{quotes}\nsandbox_mode = 'workspace-write'\n")
                 self.assertIsNone(doctor.toml_top(text, "approval_policy"))
