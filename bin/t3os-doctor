@@ -1350,7 +1350,8 @@ def mask(host: dict, number: int) -> dict:
     clean = masker(box, names, host.get("user", ""))
     safe = {"name": box, "os": host.get("os", "")}
     if "error" in host:
-        safe["error"] = clean(host["error"])
+        # With an alias from ~/.ssh/config, ssh names the real host in its error.
+        safe["error"] = clean(re.sub(r"(resolve hostname|connect to host) \S+?(?=:? |$)", rf"\1 {box}", host["error"]))
     safe["checks"] = {k: {"status": c["status"], "detail": clean(c["detail"])} for k, c in host["checks"].items()}
     return safe
 
