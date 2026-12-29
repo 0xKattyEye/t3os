@@ -419,6 +419,29 @@ class ParserTests(unittest.TestCase):
                                  capture_output=True, text=True, check=True).stdout
             self.assertEqual(out.splitlines(), ["box box box: on box. Next, attic-pc-2 and [redacted]"] * 2, seed)
 
+    def test_mask_hides_private_keys_also_when_cut_off(self):
+        clean = doctor.masker("box", {"attic"}, "octocat")
+        mark = "-" * 5
+        for kind in ("PRIVATE KEY", "OPENSSH PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
+            begin, end = f"{mark}BEGIN {kind}{mark}", f"{mark}END {kind}{mark}"
+            lines = [begin, "Comment: my backup", "", "MIIEpAIBAAKCAQEA/1234/5678", "Abcdefghijkl", "AQI", "=abcd", end]
+            for prefix in ("", "    ", "web-1  | ", "Dec 27 12:00:01 attic sshd[123]: "):
+                for newline in ("\n", "\r\n", "\\n", "\\r\\n"):
+                    with self.subTest(kind=kind, prefix=prefix, newline=newline):
+                        key = newline.join(prefix + line for line in lines)
+                        self.assertEqual(clean(f"before {key} between {key} after"),
+                                         f"before {clean(prefix)}[redacted] between {clean(prefix)}[redacted] after")
+                        start, stop = key.index(begin) + len(begin), key.index(end)
+                        for cut in range(start, stop):
+                            self.assertEqual(clean("before " + key[:cut]), f"before {clean(prefix)}[redacted]")
+                            self.assertEqual(clean(key[cut:] + " after"), "[redacted] after")
+
+        cut = f"{mark}BEGIN PRIVATE KEY{mark}\nMIIE/1234\n"
+        self.assertEqual(clean(f"{cut}{cut}{mark}END PRIVATE KEY{mark}\nok"), "[redacted][redacted]\nok")
+        public = (f"{mark}BEGIN PUBLIC KEY{mark}\nMIIBIjAN/1234\n{mark}END PUBLIC KEY{mark}\n"
+                  f"{mark}BEGIN CERTIFICATE{mark}\nMIID/5678\n{mark}END CERTIFICATE{mark}")
+        self.assertEqual(clean(public), public)
+
     def test_t3_home_follows_the_service(self):
         home = Path("/home/octocat")
         self.assertEqual(doctor.t3_home(["PATH=/bin", "T3CODE_HOME=/srv/t3"], home), Path("/srv/t3"))

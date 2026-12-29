@@ -1312,6 +1312,18 @@ def check_host(target: str, source: str) -> dict:
     return {"name": target, "error": error, "checks": {}}
 
 
+_PRIVATE_KEY = re.compile(
+    r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?)-----.*?(?:-----END \1-----|(?=-----BEGIN )|\Z)", re.DOTALL)
+_KEY_WITHOUT_BEGIN = re.compile(r"\A.*-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", re.DOTALL)
+
+
+def mask_private_keys(text: str) -> str:
+    """Hides private keys. With one end cut off, a key and a log look alike, so all text on that side goes."""
+    if "PRIVATE KEY" not in text:
+        return text
+    return _KEY_WITHOUT_BEGIN.sub("[redacted]", _PRIVATE_KEY.sub("[redacted]", text))
+
+
 def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
     """Replaces what is private in a text for a public report. `t3os feedback` uses it too."""
     def word(text: str) -> str:
@@ -1344,6 +1356,7 @@ def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
         return "[redacted]" if re.search(r"\d.*\d", text) and re.search(r"[A-Za-z]", text) and len(set(text)) > 11 else text
 
     def clean(text: str) -> str:
+        text = mask_private_keys(text)
         for pattern, replacement in rules:
             text = re.sub(pattern, replacement, text)
         return re.sub(r"[\w+=-]{32,}", random, text)
