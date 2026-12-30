@@ -615,6 +615,23 @@ class DoctorTests(unittest.TestCase):
         plain = "enp3s0 wlp2s0 enx00aa eth0"
         self.assertEqual(clean(plain), plain)
 
+    def test_mask_hides_short_ipv6_addresses(self):
+        clean = doctor.masker("box", {"attic"}, "octocat")
+        self.assertEqual(clean("unreachable 2001:db8:1::/48 dev lo\nFrom 2001::5: icmp_seq=1, [2001::5]:443, 2001:DB8::."),
+                         "unreachable IP/48 dev lo\nFrom IP: icmp_seq=1, [IP]:443, IP.")
+        self.assertEqual(clean("client[IPv6:2001::5] addr:fe80::1 src:2001:db8::"), "client[IPv6:IP] addr:IP src:IP")
+        self.assertEqual(clean("from ::ffff:c000:201 to [::ffff:c000:201]:443, src:::ffff:c000:201"), "from IP to [IP]:443, src:IP")
+        self.assertEqual(clean("ping 2001:db8::{1,2}, 2001:db8::*, {2001:db8::}"), "ping IP{1,2}, IP*, {IP}")
+        self.assertEqual(clean("[::1234]:443, [fd00::10:20:30:40:50:60], 2001:db8::1:https, 1:2:3:4:5:6:7:8"), "[IP]:443, [IP], IP:https, IP")
+        self.assertEqual(clean("fdab::/48 [fdab::dead]:443 via ::beef, or E::A in code"), "IP/48 [IP]:443 via IP, or IP in code")
+        self.assertEqual(clean("ether aa:bb:cc:dd:ee:ff, lladdr:aa:bb:cc:dd:ee:ff"), "ether MAC, lladdr:MAC")
+        plain = "serde::de::Error at 12:34:56, std::fs::read, a::before, 0000:01:00.0, ::1 and [::]:3773"
+        self.assertEqual(clean(plain), plain)
+        plain = "std::f32::consts::PI, use serde::de; *:80, :::22, test_a.py::TestB::test_c, 12:34:56: refused"
+        self.assertEqual(clean(plain), plain)
+        plain = "address already in use ::1:3773; ::1:22: refused; use cc::{Build, Tool}; use cc::*;"
+        self.assertEqual(clean(plain), plain)
+
 
 if __name__ == "__main__":
     unittest.main()
