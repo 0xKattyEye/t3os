@@ -509,11 +509,15 @@ tar() { :; }
                                         env={"screens": screens}, text=True, capture_output=True)
                 self.assertEqual("started update" in result.stdout, screens in ("fresh", "idle"), result.stderr)
 
+    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib, which the PC has")
     def test_codex_keeps_one_desktop_table(self):
+        import tomllib
         writer = (STICK / "desktop.sh").read_text().split("r 'python3 -' <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
         old, new = 'command = "/opt/t3os/desktop-mcp/bin/python"\n', 'command = "/usr/bin/python3"\n'
+        key = 'default_tools_approval_mode = "approve"'
         for header in ("", "[mcp_servers.desktop]\n", "[mcp_servers.desktop] # desktop\n", "  [mcp_servers.desktop]\n",
-                       '[mcp_servers.desktop] # was command = "/opt/t3os/desktop-mcp/bin/python"\n'):
+                       '[mcp_servers.desktop] # was command = "/opt/t3os/desktop-mcp/bin/python"\n',
+                       '[mcp_servers."desktop"]\n', "[mcp_servers . desktop]\n", """ [ "mcp_servers"\t.'desktop' ] # desktop\n"""):
             with self.subTest(header=header), tempfile.TemporaryDirectory() as home:
                 config = Path(home) / ".codex/config.toml"
                 config.parent.mkdir()
@@ -522,9 +526,37 @@ tar() { :; }
                     subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
                 text = config.read_text()
                 self.assertEqual(text.count("[mcp_servers.desktop]"), 1, text)
-                self.assertEqual(text.count('default_tools_approval_mode = "approve"'), 1, text)
-                self.assertIn(header, text)
+                self.assertEqual(text.count(key), 1, text)
+                self.assertIn(header.partition("#")[2], text)
                 self.assertIn(("\n  " if header else "\n") + new, text)
+                self.assertEqual(tomllib.loads(text)["mcp_servers"]["desktop"]["command"], "/usr/bin/python3")
+                # The setting of another server does not count.
+                config.write_text(f"[mcp_servers.desktop]\n  [mcp_servers.x]\n  {key}\n")
+                subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
+                self.assertEqual(config.read_text().count(key), 2)
+        # Only the desktop server gets the setting, also after a comment with its name, and at the end of the file.
+        for text in (f'[mcp_servers.x]\n{key.replace("approve", "ask")}\n# [mcp_servers.desktop]\n[mcp_servers."desktop"]\ncommand = "y"\n',
+                     '[mcp_servers.x]\n# [mcp_servers.desktop]\n', 'model = "m"\n[mcp_servers.desktop.env]\nA = "1"\n[mcp_servers.desktop]'):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                config.write_text(text)
+                subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
+                before, after = tomllib.loads(text), tomllib.loads(config.read_text())
+                self.assertEqual(after["mcp_servers"].pop("desktop")["default_tools_approval_mode"], "approve")
+                before["mcp_servers"].pop("desktop", None)
+                self.assertEqual(after, before)
+        # Codex could not read these after the change, so they stay as they are.
+        for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n',
+                     'instructions = """\n[mcp_servers.desktop]\n"""\n',
+                     'instructions = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\ncommand = "x"\n',
+                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                config.write_text(text)
+                self.assertNotEqual(subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, capture_output=True).returncode, 0)
+                self.assertEqual(config.read_text(), text)
 
     def test_desktop_restores_the_main_screen_after_each_viewer_resize(self):
         setup = re.search(r"r '(systemctl --user daemon-reload[^']+)'", (STICK / "desktop.sh").read_text())[1]
