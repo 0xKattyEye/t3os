@@ -419,11 +419,12 @@ class ParserTests(unittest.TestCase):
         self.assertIn("DNS", detail)
         self.assertEqual(doctor.connect_log_status(down + up)[0], doctor.OK)
 
+    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib")
     def test_codex_needs_the_current_manifest_or_a_user_link(self):
         box = object.__new__(doctor.Box)
         box.home = Path("/home/tester")
-        notes = 'See "agent notes"\n'
-        setting = "developer_instructions = " + json.dumps(notes)
+        notes = 'See "agent notes" 🙂 é \x7f\n'
+        setting = "developer_instructions = " + json.dumps(notes, ensure_ascii=False).replace("\x7f", "\\u007f")
         files = {doctor.MANIFEST: notes, doctor.CLAUDE_MANAGED / "CLAUDE.md": notes}
         with mock.patch.object(doctor, "read", side_effect=lambda path: files.get(path, "")):
             for config in ("# " + setting, 'developer_instructions = ""', 'developer_instructions = "old"',

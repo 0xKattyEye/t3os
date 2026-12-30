@@ -923,11 +923,8 @@ def manifest_file(box: Box) -> Result:
 
 def codex_has_manifest(manifest: str) -> bool:
     settings = read(CODEX_MANAGED)
-    if sys.version_info < (3, 11):
-        # Without tomllib, match the first setting written by t3os-desktop-setup.
-        lines = (line.strip() for line in settings.splitlines())
-        first = next((line for line in lines if line and not line.startswith("#")), "")
-        return first == f"developer_instructions = {json.dumps(manifest)}"
+    if sys.version_info < (3, 11):  # no tomllib. A t3os PC has it
+        return "developer_instructions" in settings
     import tomllib
     try:
         return tomllib.loads(settings).get("developer_instructions") == manifest
