@@ -935,13 +935,24 @@ def manifest_file(box: Box) -> Result:
     return OK, ""
 
 
+def codex_has_manifest(manifest: str) -> bool:
+    settings = read(CODEX_MANAGED)
+    if sys.version_info < (3, 11):  # no tomllib. A t3os PC has it
+        return "developer_instructions" in settings
+    import tomllib
+    try:
+        return tomllib.loads(settings).get("developer_instructions") == manifest
+    except tomllib.TOMLDecodeError:
+        return False
+
+
 @check("manifest", "linked")
 def manifest_linked(box: Box) -> Result:
     manifest = read(MANIFEST)
     loaded = {  # Claude Code: managed memory or the user file; Codex: managed config or the user file
         "Claude Code": bool(manifest) and read(CLAUDE_MANAGED / "CLAUDE.md") == manifest
         or str(MANIFEST) in read(box.home / ".claude/CLAUDE.md"),
-        "Codex": "developer_instructions" in read(CODEX_MANAGED)
+        "Codex": bool(manifest) and codex_has_manifest(manifest)
         or str(MANIFEST) in read(box.home / ".codex/AGENTS.md"),
     }
     unlinked = [name for name, ok in loaded.items() if not ok]
