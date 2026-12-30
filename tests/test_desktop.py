@@ -224,6 +224,16 @@ systemctl() {
         setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
         self.assertNotRegex(setup, r"command -v google-chrome\b(?!-stable)")
 
+    def test_openbox_has_no_keys_for_programs_that_t3os_does_not_install(self):
+        setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
+        command = re.search(r"^sed -e .*?(?= /etc/xdg/openbox/rc\.xml >)", setup, re.M | re.S).group()
+        keys = {"A-F4": "", "A-Print": "scrot -s", "A-Tab": "", "W-e": "kfmclient openProfile", "Print": "scrot"}
+        ubuntu = "".join(f'<keybind key="{key}">\n<action name="Execute"><command>{program}</command></action>\n</keybind>\n'
+                         for key, program in keys.items())
+        config = subprocess.run(["bash", "-c", command], check=True, capture_output=True, text=True,
+                                input=f"<openbox_config>\n<keyboard>\n{ubuntu}</keyboard>\n</openbox_config>\n").stdout
+        self.assertEqual([key.get("key") for key in ET.fromstring(config).iter("keybind")], ["A-F4", "A-Tab", "W-a"])
+
     def test_openbox_does_not_bind_its_shortcuts_again_when_text_changes_the_keyboard(self):
         setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
         command = re.search(r"^sed -e .*?(?= /etc/xdg/openbox/rc\.xml >)", setup, re.M | re.S).group()
