@@ -1,7 +1,9 @@
 """Tests for the `t3os` command. A local server stands in for GitHub and for the feedback intake."""
 
+import concurrent.futures
 import contextlib
 import errno
+import fcntl
 import http.server
 import importlib.machinery
 import importlib.util
@@ -496,6 +498,39 @@ class UpdateTests(CommandTests):
         self.assertIn("0.0.11 is out", self.notice(days=3))
         self.publish(OLD)  # withdrawn
         self.assertEqual(self.notice(days=4), "")
+
+    def test_an_overlapping_refresh_keeps_the_acknowledgment(self):
+        self.publish(NEW)
+        write, flock = Path.write_text, fcntl.flock
+        contested = threading.Event()
+        acknowledgment = None
+
+        def observe_lock(file, mode):
+            try:
+                return flock(file, mode | fcntl.LOCK_NB)
+            except BlockingIOError:
+                contested.set()
+                return flock(file, mode)
+
+        def overlap(path, data):
+            nonlocal acknowledgment
+            if json.loads(data).get("newest") and acknowledgment is None:
+                # Let the other writer either commit (old behavior) or reach the
+                # held lock before the refresh writes its snapshot.
+                pending = worker.submit(t3os.notice_state, told=time.time())
+                pending.add_done_callback(lambda _: contested.set())
+                if contested.wait(timeout=5):
+                    acknowledgment = pending
+            return write(path, data)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:
+            with mock.patch.object(fcntl, "flock", observe_lock), mock.patch.object(Path, "write_text", overlap):
+                self.notice()
+        self.assertIsNotNone(acknowledgment, "second writer never contended with the refresh")
+        self.assertIn("told", acknowledgment.result())
+        self.assertEqual(self.notice(), "")
+        self.assertEqual(len(self.server.asked), 1)
+        self.assertIn("0.0.2 is out", self.notice(days=1))
 
     def test_notice_does_not_repeat_a_withdrawn_release(self):
         self.publish(NEW)
