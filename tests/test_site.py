@@ -1,5 +1,6 @@
 """The letter and the setup prompt are in the README and on t3os.dev. They must stay the same."""
 import html
+import os
 import re
 import shutil
 import subprocess
@@ -10,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text()
-DOWNLOAD = re.search(r"^curl .*t3os\.tar\.gz.*$", README, re.M).group()
+DOWNLOAD = re.search(r"^.*curl .*t3os\.tar\.gz.*$", README, re.M).group()
 PAGE = (ROOT / "site/public/index.html").read_text()
 
 
@@ -35,25 +36,33 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(link.split("?")[0], "https://app.t3.codes/new")
         self.assertEqual(parse_qs(urlsplit(link).query), {"prompt": [prompt]})
 
-    @unittest.skipUnless(shutil.which("fish"), "needs fish")
-    def test_fish_can_parse_the_setup_command(self):
-        subprocess.run(["fish", "--no-config", "--no-execute", "-c", DOWNLOAD], check=True)
-
-    def test_a_failed_download_leaves_no_folder(self):
+    def test_a_failed_download_can_be_tried_again(self):
         self.assertIn(f"\n{DOWNLOAD}\n", (ROOT / "docs/setup-by-hand.md").read_text())
-        # The next line of the prompt says to use ~/t3os if it exists.
-        good = "tar czf ~/t3os.tar.gz -C ~/new t3os"
-        for bad in ("return 22", "echo cut >~/t3os.tar.gz; return 18", "echo '<html>' >~/t3os.tar.gz",
-                    "tar czf ~/t3os.tar.gz -C ~/new/t3os setup"):
-            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:
-                Path(tmp, "new/t3os/setup").mkdir(parents=True)
-                Path(tmp, "new/t3os/setup/PLAYBOOK.md").touch()
-                for curl, works in ((bad, False), (good, True)):
-                    result = subprocess.run(["bash", "-c", f"curl() {{ {curl}; }}\n{DOWNLOAD}"], capture_output=True,
-                                            env={"HOME": tmp, "PATH": "/usr/bin:/bin"})
-                    self.assertEqual(result.returncode == 0, works, result.stderr)
-                    self.assertEqual(Path(tmp, "t3os").exists(), works)
-                    self.assertEqual(Path(tmp, "t3os/setup/PLAYBOOK.md").is_file(), works)
+        # The next line of the prompt says to use ~/t3os if it exists. So a bad download must not leave one.
+        for shell in filter(shutil.which, ("bash", "zsh", "fish")):
+            for bad in ("exit 22", "echo '<html>'", "exit 0", 'head -c 9000 "$TGZ"; exit 18', 'head -c 9000 "$TGZ"'):
+                with self.subTest(shell=shell, bad=bad), tempfile.TemporaryDirectory(prefix="t3os's test ") as tmp:
+                    home, curl, tgz = Path(tmp, "home"), Path(tmp, "curl"), Path(tmp, "good.tgz")
+                    Path(tmp, "t3os/setup").mkdir(parents=True)
+                    Path(tmp, "t3os/setup/PLAYBOOK.md").write_bytes(os.urandom(20000))  # does not compress
+                    subprocess.run(["tar", "czf", tgz, "-C", tmp, "t3os"], check=True)
+                    home.mkdir()
+
+                    def run(answer):
+                        curl.write_text(f"#!/bin/sh\n{answer}\n")
+                        curl.chmod(0o755)
+                        env = {"HOME": str(home), "TGZ": str(tgz), "PATH": f"{tmp}:{os.environ['PATH']}"}
+                        return subprocess.run([shell, "-c", DOWNLOAD], capture_output=True, cwd=tmp, env=env).returncode
+
+                    self.assertNotEqual(run(bad), 0)
+                    self.assertFalse((home / "t3os").exists())
+                    self.assertEqual(run('cat "$TGZ"'), 0)
+                    playbook = home / "t3os/setup/PLAYBOOK.md"
+                    self.assertEqual(playbook.stat().st_size, 20000)
+                    # A folder that is there stays as it is.
+                    playbook.write_text("mine")
+                    self.assertNotEqual(run('cat "$TGZ"'), 0)
+                    self.assertEqual(playbook.read_text(), "mine")
 
     def test_files_on_the_page_exist(self):
         for path in re.findall(r'(?:href="|url\(|t3os\.dev)(/[\w./-]+\.\w+)', PAGE):
