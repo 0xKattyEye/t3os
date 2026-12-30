@@ -624,7 +624,8 @@ export -f tailscale
         mocks = """
 r() { bash -c "$1"; }
 codex() { cat >/dev/null; echo "enabled: true"; }
-export -f codex
+python3() { "$PYTHON" "$@"; }
+export -f codex python3
 """
         for example, real in (("approve", "ask"), ("ask", "approve")):
             with self.subTest(real=real), tempfile.TemporaryDirectory() as home:
@@ -632,7 +633,7 @@ export -f codex
                 config.parent.mkdir()
                 config.write_text(f'developer_instructions = """\n[mcp_servers.desktop]\ndefault_tools_approval_mode = "{example}"\n"""\n'
                                   f'[mcp_servers.desktop]\ndefault_tools_approval_mode = "{real}"\n')
-                env = {"HOME": home, "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"}
+                env = {"HOME": home, "PYTHON": sys.executable, "PATH": os.environ["PATH"]}
                 result = subprocess.run(["bash", "-c", mocks + check], env=env, text=True, capture_output=True)
                 self.assertEqual("codex desktop MCP: ok" in result.stdout, real == "approve", result.stdout)
                 self.assertEqual(result.returncode == 0, real == "approve", result.stderr)
