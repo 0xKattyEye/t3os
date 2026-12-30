@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -211,6 +212,20 @@ class OomTests(unittest.TestCase):
                     self.assertIn("systemd-oomd journal unavailable", detail)
             run.side_effect = [(1, "", ""), (0, "", "")]
             self.assertEqual(doctor.jobs_oom(None), (doctor.OK, "no OOM kills in 30 days"))
+
+    def test_a_task_blocked_in_io_wait_is_reported(self):
+        kernel = "INFO: task jbd2/dm-0-8:512 blocked in I/O wait for more than 122 seconds.\n"
+        def run(cmd, **kwargs):
+            if "_TRANSPORT=kernel" not in cmd:
+                return 0, "", ""
+            # journalctl ignores case only when the pattern has no capital letter.
+            pattern = cmd[cmd.index("--grep") + 1]
+            self.assertEqual(pattern, pattern.lower())
+            return (0, kernel, "") if re.search(pattern, kernel, re.I) else (1, "", "")
+        with mock.patch.object(doctor, "run", side_effect=run):
+            status, detail = doctor.jobs_oom(None)
+        self.assertEqual(status, doctor.WARN)
+        self.assertIn("jbd2/dm-0-8 blocked for over 122s", detail)
 
 
 class WatchdogTests(unittest.TestCase):
