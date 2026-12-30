@@ -617,6 +617,26 @@ export -f tailscale
                 self.assertNotEqual(subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, capture_output=True).returncode, 0)
                 self.assertEqual(config.read_text(), text)
 
+    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib, which the PC has")
+    def test_codex_desktop_check_ignores_instruction_examples(self):
+        script = (STICK / "desktop.sh").read_text()
+        check = script[script.index("r 'codex mcp get desktop"):]
+        mocks = """
+r() { bash -c "$1"; }
+codex() { cat >/dev/null; echo "enabled: true"; }
+export -f codex
+"""
+        for example, real in (("approve", "ask"), ("ask", "approve")):
+            with self.subTest(real=real), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                config.write_text(f'developer_instructions = """\n[mcp_servers.desktop]\ndefault_tools_approval_mode = "{example}"\n"""\n'
+                                  f'[mcp_servers.desktop]\ndefault_tools_approval_mode = "{real}"\n')
+                env = {"HOME": home, "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"}
+                result = subprocess.run(["bash", "-c", mocks + check], env=env, text=True, capture_output=True)
+                self.assertEqual("codex desktop MCP: ok" in result.stdout, real == "approve", result.stdout)
+                self.assertEqual(result.returncode == 0, real == "approve", result.stderr)
+
     def test_desktop_restores_the_main_screen_after_each_viewer_resize(self):
         setup = re.search(r"r '(systemctl --user daemon-reload[^']+)'", (STICK / "desktop.sh").read_text())[1]
         # As Xvnc does after a viewer changed the size: the name 1440x900 is in use, but not on VNC-0.

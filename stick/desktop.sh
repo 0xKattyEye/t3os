@@ -159,4 +159,12 @@ echo "== $name: desktop checks"
 r 'unshare -Ur true && echo "user namespaces: ok"'
 r 'test -S /tmp/t3os-spaces/ctl.sock && echo "space daemon: ok"'
 r 'bash -lc "claude mcp get desktop"' | grep -E "Status|desktop"
-r 'codex mcp get desktop 2>&1 | grep -E "enabled|approval"; grep -A4 "^[[:space:]]*\[mcp_servers.desktop\]" ~/.codex/config.toml | grep -q "approval_mode = \"approve\"" && echo "codex desktop MCP: ok"'
+r 'codex mcp get desktop </dev/null 2>&1 | grep -E "enabled|approval"; python3 -' <<'PY'
+import sys, tomllib
+from pathlib import Path
+config = tomllib.loads((Path.home() / ".codex/config.toml").read_text())
+desktop = config.get("mcp_servers", {}).get("desktop", {})
+if desktop.get("default_tools_approval_mode") != "approve":
+    sys.exit('codex desktop MCP: default_tools_approval_mode is not "approve"')
+print("codex desktop MCP: ok")
+PY
