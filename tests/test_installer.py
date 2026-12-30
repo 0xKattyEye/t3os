@@ -487,6 +487,7 @@ wait $two
         rest = "ssh sam@incomplete-box (no Tailscale key on the stick: local network only)"
         for status, title in (
                 (f"ready: {rest}", "42m  READY "),
+                ("ready: ssh sam@box (Tailscale not joined: invalid key)", "43m  READY, BUT SOMETHING IS MISSING "),
                 (f"incomplete, desktop failed (see /var/lib/t3os/desktop.log): {rest}", "43m  READY, BUT SOMETHING IS MISSING "),
                 (f"dev tools incomplete (see /var/lib/t3os/tools.log): {rest}", "43m  READY, BUT SOMETHING IS MISSING ")):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
