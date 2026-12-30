@@ -618,6 +618,19 @@ class GitTmpPacksTests(unittest.TestCase):
                 status, detail = doctor.limits_git_tmp_packs(self._box(home))
         self.assertEqual((status, detail), (doctor.OK, "1 leftover packs"))
 
+    def test_a_last_level_folder_without_a_repository_is_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self._add_pack(home / "code/a/b/c/repo", "tmp_pack_x", 100)
+            plain = home / "code/a/b/c/plain"
+            plain.mkdir()
+            scandir, read = os.scandir, []
+            with mock.patch.object(doctor.os, "scandir", side_effect=lambda path: read.append(str(path)) or scandir(path)):
+                status, detail = doctor.limits_git_tmp_packs(self._box(home))
+        self.assertEqual((status, detail), (doctor.OK, "1 leftover packs"))
+        self.assertIn(str(plain.parent), read)
+        self.assertNotIn(str(plain), read)
+
     def test_nested_repo_inside_a_repo_is_still_found_when_time_allows(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
