@@ -590,11 +590,26 @@ export -f tailscale
                 self.assertEqual(after["mcp_servers"].pop("desktop")["default_tools_approval_mode"], "approve")
                 before["mcp_servers"].pop("desktop", None)
                 self.assertEqual(after, before)
+        # Leave the instructions alone and only update the real desktop server.
+        env = "[mcp_servers.desktop.env]\n" + old
+        ask = key.replace("approve", "ask") + "\n"
+        for example, server, expected in (
+            ("[mcp_servers.desktop]", "", key + "\n" + new + 'args = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'),
+            ("[mcp_servers.desktop]\n" + old, '[mcp_servers."desktop"]\n' + old + env, key + "\n" + new + env),
+            ('[mcp_servers."desktop"]', '[mcp_servers.desktop]\n' + ask, ask),
+        ):
+            with self.subTest(example=example, server=server), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                notes = f'developer_instructions = """\n{example}\n"""\n'
+                config.write_text(notes + server)
+                for _ in range(2):
+                    subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
+                    text = config.read_text()
+                    self.assertTrue(text.startswith(notes), text)
+                    self.assertEqual(tomllib.loads(text), tomllib.loads(notes + "[mcp_servers.desktop]\n" + expected))
         # Codex could not read these after the change, so they stay as they are.
-        for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n',
-                     'instructions = """\n[mcp_servers.desktop]\n"""\n',
-                     'instructions = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\ncommand = "x"\n',
-                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
+        for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n'):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
                 config = Path(home) / ".codex/config.toml"
                 config.parent.mkdir()
