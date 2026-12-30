@@ -130,11 +130,11 @@ class DiskGuardTests(unittest.TestCase):
 class ScreenTests(unittest.TestCase):
     """What screen.sh shows. It draws on a file here."""
 
-    def draw(self, *calls, log="", **more):
+    def draw(self, *calls, log="", disk="/dev/nvme0n1 (1T Disk)", **more):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "log").write_text(log)
-            (tmp / "disk").write_text("/dev/nvme0n1 (1T Disk)\n")
+            (tmp / "disk").write_text(disk + "\n")
             env = {"PATH": os.environ["PATH"], "TERMINAL": str(tmp / "tty"), "STATE": str(tmp), "LOG": str(tmp / "log"), **more}
             for call in calls:
                 subprocess.run(["sh", str(STICK / "screen.sh"), *call], env=env, check=True)
@@ -227,6 +227,13 @@ esac
         for calls in ([("step", str(n))] for n in range(1, 5)), ([("step", "1"), ("stop", "A", "T", long, long, "If " + long)],):
             for call in calls:
                 self.assertLessEqual(max(map(len, self.draw(*call).splitlines())), 80)
+        # The cut must not leave half of a letter, wherever it falls.
+        for model in ("Example NVMe SSD 1TB with Heat Sink", "é" * 60, "x" + "é" * 60):
+            for step in "234":
+                text = self.draw(("step", step), disk=f"/dev/nvme0n1 (931.5G {model})")
+                self.assertLessEqual(max(map(len, text.splitlines())), 80)
+                self.assertIn("Install Ubuntu on /dev/nvme0n1 (931.5G ", text)
+        self.assertIn("1TB with He...\n", self.draw(("step", "2"), disk="/dev/nvme0n1 (931.5G Example NVMe SSD 1TB with Heat Sink)"))
 
 
 class StageTests(unittest.TestCase):
