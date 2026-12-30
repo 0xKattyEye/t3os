@@ -741,3 +741,25 @@ ssh() {
             result = subprocess.run(["bash", str(STICK / "github.sh"), "box"], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("--type signing", added.read_text())
+
+    def test_github_checks_ignore_forwarded_keys(self):
+        # Ask ssh for the effective options of both GitHub probes without connecting.
+        mocks = r"""
+gh() { :; }
+ssh() {
+    case "${!#}" in
+        hostname) echo box ;;
+        *known_hosts*) cat >/dev/null ;;
+        *"-T git@github.com"*) command ssh -G -F "$config" "$@" | grep -E '^(forwardagent|controlpath) ' ;;
+    esac
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp, "ssh_config")
+            config.write_text("Host *\n  ForwardAgent yes\n  ControlMaster auto\n  ControlPath /tmp/box-shared\n")
+            env = {"config": str(config), "GIT_NAME": "Tester", "GIT_EMAIL": "tester@example.org"}
+            script = mocks + (STICK / "github.sh").read_text()
+            result = subprocess.run(["bash", "-c", script, "github", "box"], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count("forwardagent no"), 2, result.stdout)
+            self.assertNotIn("/tmp/box-shared", result.stdout)
