@@ -9,7 +9,8 @@
 # Safe to run again. Each step skips what already works.
 set -euo pipefail
 host=${1:?usage: github.sh <ssh-host>}
-r() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"; }
+# Check the PC's own key. A shared connection could already be forwarding this computer's agent.
+r() { ssh -a -S none -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"; }
 gh auth token --hostname github.com >/dev/null 2>&1 || {
   echo "github: gh is not signed in on this computer. Sign in on the PC itself:
   ssh -t $host gh auth login --hostname github.com --git-protocol ssh --web" >&2
