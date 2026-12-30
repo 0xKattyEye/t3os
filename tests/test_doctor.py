@@ -18,6 +18,32 @@ doctor = importlib.util.module_from_spec(_spec)
 _loader.exec_module(doctor)
 
 
+class UnlockTests(unittest.TestCase):
+    def test_only_a_disk_that_asks_at_boot_fails(self):
+        box = mock.Mock(linux=True, home=Path("/home/user"), fs=lambda path: ("btrfs", "/home"))
+        for crypttab, mounts, status in (
+                ("", "/media/user/backup\n", doctor.OK),  # a backup drive that somebody opened
+                ("", "\n/\n", doctor.FAIL),
+                ("", "/home\n", doctor.FAIL),
+                ("disk UUID=abc none luks", "/var\n", doctor.FAIL),
+                ("disk UUID=abc", "", doctor.FAIL),
+                ("disk UUID=abc none luks,noauto", "/mnt\n", doctor.OK),
+                ("disk UUID=abc - nofail", "/mnt\n", doctor.OK),
+                ("disk UUID=abc none nofail", "/home\n", doctor.FAIL),
+                ("disk UUID=abc none noauto", "/srv\n", doctor.FAIL),  # fstab needs it
+                ("disk UUID=abc /etc/keys/home#1.key luks", "/home\n", doctor.OK),
+                ("disk UUID=abc none luks,tpm2-device=auto", "/\n", doctor.OK),
+                ("other UUID=def none tpm2-device=auto\ndisk UUID=abc none luks", "/\n", doctor.FAIL),
+                ("# disk UUID=abc none tpm2-device=auto", "/\n", doctor.FAIL)):
+            def run(cmd):
+                return 0, mounts if "MOUNTPOINTS" in cmd else "disk sda\npart sda1\ncrypt disk\nlvm vg-root\n", ""
+            files = {"/etc/crypttab": crypttab, "/etc/fstab": "# /dev/x /mnt ext4 defaults 0 2\n/dev/mapper/disk /srv ext4 defaults 0 2\n"
+                                                              "/dev/mapper/disk /mnt ext4 noauto 0 2\n"}
+            with self.subTest(crypttab=crypttab, mounts=mounts), mock.patch.object(doctor, "run", side_effect=run), \
+                    mock.patch.object(doctor, "read", side_effect=files.get):
+                self.assertEqual(doctor.boot_unlock(box)[0], status)
+
+
 class TimeTests(unittest.TestCase):
     def test_synchronization_is_independent_of_the_http_clock_offset(self):
         for rc, value, expected in ((0, "no\n", doctor.WARN), (0, "yes\n", doctor.OK),

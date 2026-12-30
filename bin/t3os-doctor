@@ -253,11 +253,25 @@ def check(group: str, name: str, linux_only: bool = False):
 @check("boot", "unlock")
 def boot_unlock(box: Box) -> Result:
     if box.linux:
-        if "crypt" not in run(["lsblk", "-no", "TYPE"])[1].split():
+        rows = map(str.split, run(["lsblk", "-nro", "TYPE,NAME"])[1].splitlines())
+        opened = [row[1] for row in rows if row[:1] == ["crypt"]]
+        if not opened:
             return OK, "no disk encryption"
-        if "tpm2-device" in read("/etc/crypttab"):
-            return OK, "encrypted, TPM unlock"
-        return FAIL, "encrypted disk asks for a passphrase at every boot"
+        lines = map(str.split, read("/etc/crypttab").splitlines())
+        at_boot = {line[0]: line[2:] + ["", ""] for line in lines if line and not line[0].startswith("#")}
+        # Boot also waits for each mount in fstab, whatever crypttab says about its disk.
+        mounts = [line for line in map(str.split, read("/etc/fstab").splitlines()) if len(line) > 3 and line[0][0] != "#"]
+        needed = {"/", box.fs(str(box.home))[1]} | {line[1] for line in mounts if not {"noauto", "nofail"} & set(line[3].split(","))}
+        for name in opened:
+            key, options = at_boot.get(name, ["", ""])[:2]
+            if key not in ("", "none", "-") or "tpm2-device=" in options:
+                continue
+            # Boot does not wait for a backup drive that somebody opened, unless this PC runs from it.
+            waits = name in at_boot and not {"noauto", "nofail"} & set(options.split(","))
+            mounted = run(["lsblk", "-no", "MOUNTPOINTS", f"/dev/mapper/{name}"])[1].splitlines()
+            if waits or needed & {mount.strip() for mount in mounted}:
+                return FAIL, "encrypted disk asks for a passphrase at every boot"
+        return OK, "encrypted, and no disk asks for a passphrase at boot"
     if "FileVault is On" in run(["fdesetup", "status"])[1]:
         return FAIL, "FileVault is on: after any reboot, SSH stays locked until someone logs in at the screen"
     return OK, "FileVault off"
