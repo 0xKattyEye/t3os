@@ -1,7 +1,9 @@
 """Run setup scripts with simulated disks, network and services."""
 import json
 import os
+import pty
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -393,6 +395,35 @@ class SecretTests(unittest.TestCase):
                 self.assertEqual(file.read_text() if file.exists() else None, saved)
                 self.assertEqual(result.returncode == 0, saved is not None)
                 self.assertNotIn("example.com", result.stdout + result.stderr)
+
+    def test_a_claude_token_in_two_lines_is_saved_whole(self):
+        # `claude setup-token` prints it like this in a window of 80 columns.
+        first, rest = "sk-ant-oat01-" + "a" * 67, "b" * 28
+        for pasted, saved in ((f"{first}\r{rest}", first + rest), (f"{first}\r  {rest}\r", first + rest),
+                              (first + rest, first + rest), (f"{first}\r\x03", None)):
+            with self.subTest(pasted=pasted), tempfile.TemporaryDirectory() as tmp:
+                pid, terminal = pty.fork()
+                if not pid:
+                    os.execvpe("bash", ["bash", str(STICK / "secret.sh"), "claude"], {"PATH": "/usr/bin:/bin", "HOME": tmp})
+                self.addCleanup(os.close, terminal)
+                shown = b""
+                while b"hidden: " not in shown and select.select([terminal], [], [], 10)[0]:
+                    shown += os.read(terminal, 1000)
+                # A terminal marks a paste only for a program that asks for it.
+                marked = b"\x1b[?2004h" in shown
+                os.write(terminal, (f"\x1b[200~{pasted}\x1b[201~" if marked else pasted).encode() + b"\r")
+                part = b"more"
+                while part and select.select([terminal], [], [], 10)[0]:
+                    try:
+                        part = os.read(terminal, 1000)
+                    except OSError:  # how Linux says that the script ended. macOS gives no bytes
+                        part = b""
+                    shown += part
+                os.waitpid(pid, 0)
+                file = Path(tmp, ".config/t3os/secrets/claude")
+                self.assertEqual(file.read_text() if file.exists() else None, saved)
+                self.assertNotIn(b"bbb", shown)
+                self.assertIn(b"\x1b[?2004l", shown)
 
 
 class WaitTests(unittest.TestCase):
