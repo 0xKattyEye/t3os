@@ -419,7 +419,8 @@ class SecretTests(unittest.TestCase):
                     except OSError:  # how Linux says that the script ended. macOS gives no bytes
                         part = b""
                     shown += part
-                os.waitpid(pid, 0)
+                _, status = os.waitpid(pid, 0)
+                self.assertEqual(status == 0, saved is not None)
                 file = Path(tmp, ".config/t3os/secrets/claude")
                 self.assertEqual(file.read_text() if file.exists() else None, saved)
                 self.assertNotIn(b"bbb", shown)
