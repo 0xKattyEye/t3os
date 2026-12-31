@@ -1,4 +1,5 @@
 """Run setup scripts with simulated disks, network and services."""
+import errno
 import json
 import os
 import pty
@@ -10,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -409,21 +411,34 @@ class SecretTests(unittest.TestCase):
                     os.execvpe("bash", ["bash", "-c", shell, str(STICK / "secret.sh")], {"PATH": "/usr/bin:/bin", "HOME": tmp})
                 self.addCleanup(os.close, terminal)
                 shown = b""
-                while b"hidden: " not in shown and select.select([terminal], [], [], 10)[0]:
-                    shown += os.read(terminal, 1000)
-                # A terminal marks a paste only for a program that asks for it.
-                marked = b"\x1b[?2004h" in shown
-                os.write(terminal, (f"\x1b[200~{pasted}\x1b[201~" if marked else pasted).encode() + b"\r")
-                part = b"more"
-                while part and select.select([terminal], [], [], 10)[0]:
-                    try:
-                        part = os.read(terminal, 1000)
-                    except OSError:  # how Linux says that the script ended. macOS gives no bytes
-                        part = b""
-                    shown += part
-                if part:  # it still waits for input
+                sent = False
+                deadline = time.monotonic() + 10
+                try:
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not select.select([terminal], [], [], remaining)[0]:
+                            self.fail("secret.sh timed out")
+                        try:
+                            part = os.read(terminal, 1000)
+                        except OSError as error:
+                            if error.errno != errno.EIO:
+                                raise
+                            break  # Linux reports EIO when the terminal closes.
+                        if not part:  # macOS returns no bytes.
+                            break
+                        shown += part
+                        if not sent and b"hidden: " in shown:
+                            # A terminal marks a paste only for a program that asks for it.
+                            marked = b"\x1b[?2004h" in shown
+                            os.write(terminal, (f"\x1b[200~{pasted}\x1b[201~" if marked else pasted).encode() + b"\r")
+                            sent = True
+                except BaseException:
                     os.killpg(pid, signal.SIGKILL)
-                self.assertEqual(os.waitpid(pid, 0)[1], code << 8)
+                    raise
+                finally:
+                    status = os.waitpid(pid, 0)[1]
+                self.assertTrue(sent, "secret.sh exited before prompting for the token")
+                self.assertEqual(status, code << 8)
                 file = Path(tmp, ".config/t3os/secrets/claude")
                 self.assertEqual(file.read_text() if file.exists() else None, saved)
                 self.assertNotIn(b"bbb", shown)
