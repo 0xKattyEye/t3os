@@ -27,6 +27,9 @@ lsblk() {
         *) exit 2 ;;
     esac
 }
+stat() { echo "${room:-1000 1000000}"; }  # total and free bytes of the firmware
+mountpoint() { [ -n "$room" ]; }
+mount() { [ "$*" = "-o remount,ro /sys/firmware/efi/efivars" ] && [ "$room" != "262044 1" ] && : >"$sys/read-only"; }
 wipefs() {
     case "$5 $layout" in
         "/dev/$full unreadable") return 1 ;;
@@ -42,7 +45,7 @@ USB_SSD = "sdd disk 2000000000000 0 usb"
 
 
 class DiskGuardTests(unittest.TestCase):
-    def install(self, *disks, flag="t3os.auto", full="", layout="partitions", boot="8:1", stick=STICK_DISK):
+    def install(self, *disks, flag="t3os.auto", full="", layout="partitions", boot="8:1", stick=STICK_DISK, room=""):
         """The disk that early.sh gives to the installer, or its message when it stops."""
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp, "autoinstall.yaml")
@@ -62,14 +65,22 @@ class DiskGuardTests(unittest.TestCase):
             result = subprocess.run(
                 ["sh", "-c", PROBES + GUARD], input=f"autoinstall {flag} ---\n", text=True, capture_output=True,
                 env={"disks": "\n".join((stick, *disks)), "full": full, "layout": layout, "boot": boot,
-                     "answers": str(config), "sys": tmp, "PATH": os.environ["PATH"]})
+                     "answers": str(config), "sys": tmp, "room": room, "PATH": os.environ["PATH"]})
             before, after = (path.read_text() for path in (STICK / "autoinstall.yaml", config))
             if result.returncode:
                 self.assertEqual(after, before, "stopped, but the installer has a disk")
                 return result.stderr
             disk = result.stdout.split("installing on /dev/")[1].split()[0]
-            self.assertEqual(after, before.replace("@DISK@", f"/dev/{disk}"))
-            return disk
+            self.assertEqual(after.replace("nvram: false", "nvram: true"), before.replace("@DISK@", f"/dev/{disk}"))
+            self.assertEqual("update_nvram: false" in after, Path(tmp, "read-only").exists())
+            return disk + " without a boot entry" * ("update_nvram: true" not in after)
+
+    def test_a_full_firmware_does_not_stop_the_install_after_the_erase(self):
+        for room in ("262044 196328", "262044 4096", "0 0"):  # the last one does not say what is free
+            self.assertEqual(self.install(NVME, room=room), "nvme0n1")
+        for room in ("262044 4095", "131072 0"):
+            self.assertEqual(self.install(NVME, room=room), "nvme0n1 without a boot entry")
+        self.assertIn("NO-BOOT-ENTRY", self.install(NVME, room="262044 1"))  # cannot be read-only
 
     def test_unattended_install_requires_blank_disks(self):
         self.assertEqual(self.install(NVME), "nvme0n1")
