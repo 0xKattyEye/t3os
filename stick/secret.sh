@@ -34,7 +34,10 @@ else
   IFS= read -rs -p "Paste the $name secret and press Return. It stays hidden: " value
   if [[ $name == claude ]]; then
     start=$'\e[200~' end=$'\e[201~'
-    while [[ $value == *"$start"* && $value != *"$end"* ]] && IFS= read -rs more; do value+=$more; done
+    while [[ $value == *"$start"* && $value != *"$end"* ]]; do
+      IFS= read -rs more || { echo "The paste was cut off. Nothing saved. Run this again." >&2; exit 1; }
+      value+=$more
+    done
     value=${value//"$start"/}
     value=${value//"$end"/}
     value=${value//[[:space:]]/}

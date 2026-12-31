@@ -400,7 +400,7 @@ class SecretTests(unittest.TestCase):
         # `claude setup-token` prints it like this in a window of 80 columns.
         first, rest = "sk-ant-oat01-" + "a" * 67, "b" * 28
         for pasted, saved in ((f"{first}\r{rest}", first + rest), (f"{first}\r  {rest}\r", first + rest),
-                              (first + rest, first + rest), (f"{first}\r\x03", None)):
+                              (first + rest, first + rest), (f"{first}\r\x03", None), (f"{first}\r\x04", None)):
             with self.subTest(pasted=pasted), tempfile.TemporaryDirectory() as tmp:
                 pid, terminal = pty.fork()
                 if not pid:
