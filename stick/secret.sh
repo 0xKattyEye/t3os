@@ -34,13 +34,19 @@ else
   IFS= read -rs -p "Paste the $name secret and press Return. It stays hidden: " value
   if [[ $name == claude ]]; then
     start=$'\e[200~' end=$'\e[201~'
-    while [[ $value == *"$start"* && $value != *"$end"* ]]; do
+    # One paste can end and another start on the same line.
+    while [[ ${value##*"$end"} == *"$start"* ]]; do
       IFS= read -rs more || { echo "The paste was cut off. Nothing saved. Run this again." >&2; exit 1; }
       value+=$more
     done
+    value=${value//[[:space:]]/}
+    # A new token replaces the previous input. Two separately pasted halves still belong together.
+    prefix=sk-ant-
+    if [[ $value == *"$start$prefix"* ]]; then
+      value=$prefix${value##*"$start$prefix"}
+    fi
     value=${value//"$start"/}
     value=${value//"$end"/}
-    value=${value//[[:space:]]/}
   fi
   echo
 fi
